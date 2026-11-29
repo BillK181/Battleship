@@ -299,11 +299,9 @@ function gameController(startGame) {
                 // Pvp
                 if (gameMode === 'pvp') {
 
-                    // Prevent ships from being picked up after game has started
                     // Hide random ship placement button
                     if (otherPlayer.gameboard.ships.length === otherPlayerShipCount) {
                         randomPlacementContainer.style.display = 'none';
-                        gameStarted = true;
                     }
 
                     // Don't allow players to select while switching
@@ -318,9 +316,7 @@ function gameController(startGame) {
 
                         // Check if all 5 ships have been placed
                         if (currentPlayer.gameboard.ships.length === currentPlayerShipCount) {
-                            switchPlayers();
-                            showTurnPopup();
-                            renderShips(ships, shipsContainer);
+                            confirmShipPlacement()
                         } else {
                             // When a player picks up a ship during coundown
 
@@ -335,19 +331,31 @@ function gameController(startGame) {
                         if (!gameStarted) {
                             randomPlacementContainer.style.display = 'flex';
                         }
+
                     }, lastShipDelay);
 
                 } else {
 
-                    // Pvc
                     showCountdown();
                     showPlacementMessage();
 
-                    // Hide random placement container
-                    randomPlacementContainer.style.display = 'none';
+                    // Pvc
+                    playerSwitchTimeout = setTimeout(() => {
 
-                    // Prevent ships from being picked up
-                    gameStarted = true;
+                        // Hide random placement container
+                        randomPlacementContainer.style.display = 'none';
+
+                        placementMessage.style.display = 'none';
+
+                        // Prevent ships from being picked up
+                        gameStarted = true;
+
+                        confirmPlacementButton.style.display = 'none';
+
+                        if (attackMode === 'escalating attacks') {
+                            showAttacksRemaining();
+                        }
+                    }, lastShipDelay);
                 }
             }
         }
@@ -387,9 +395,7 @@ function gameController(startGame) {
                 playerSwitchTimeout = setTimeout(() => {
 
                     if (playerPlacing.gameboard.ships.length === currentPlayerShipCount) {
-                        switchPlayers();
-                        showTurnPopup();
-                        renderShips(ships, shipsContainer);
+                        confirmShipPlacement()
                     }
 
                     switchingPlayers = false;
@@ -402,12 +408,30 @@ function gameController(startGame) {
 
                 }, lastShipDelay);
             
-            // Prevent ships from being picked up once game has started
-            // Hide random ship placement button
+
             } else {
-                randomPlacementContainer.style.display = 'none';
+
                 showCountdown();
                 showPlacementMessage();
+
+                // Pvc
+                    playerSwitchTimeout = setTimeout(() => {
+
+                        // Hide random placement container
+                        randomPlacementContainer.style.display = 'none';
+
+                        placementMessage.style.display = 'none';
+
+                        // Prevent ships from being picked up
+                        gameStarted = true;
+
+                        confirmPlacementButton.style.display = 'none';
+
+                        if (attackMode === 'escalating attacks') {
+                            showAttacksRemaining();
+                        }
+
+                    }, lastShipDelay);
             }
         }
     }
