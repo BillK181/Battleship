@@ -4,6 +4,8 @@ import Ship, { makeShips, makeCustomShips } from './Ship';
 import { renderBoard, renderShips, renderGameMode, renderRandomPlacement } from './dom';
 import gameController, { centerScreen } from './gameController';
 import './style.css';
+import cannonImage from './images/cannon.png';
+import torpedoImage from './images/torpedo.png';
 
 // Get HTML element for game mode selection
 const gameModeElement = document.querySelector('#game-mode');
@@ -19,12 +21,25 @@ const directionContainer = document.querySelector('#direction-container');
 // Render random placement button
 const randomPlacementContainer = document.querySelector('#random-placement-container');
 
+// Get cannon images
+const player1Cannon = document.querySelector('#player1-cannon');
+const player2Cannon = document.querySelector('#player2-cannon');
+
+// Set cannon images
+player1Cannon.src = cannonImage;
+player2Cannon.src = cannonImage;
+
 // Render game mode selection buttons
 renderGameMode(gameModeElement);
+
+const torpedo = document.querySelector('#torpedo');
+torpedo.src = torpedoImage;
+
 
 // Hide confirm ship placement button
 const confirmPlacementButton = document.querySelector('#confirm-placement')
 confirmPlacementButton.style.display = 'none';
+
 
 function getNames() {
     return {

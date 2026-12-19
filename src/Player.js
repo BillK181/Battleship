@@ -10,8 +10,49 @@ class Player {
 
     // Attack the opponent's gameboard at the given coordinates
     attack(player, location){
-        player.gameboard.receiveAttack(location)
+        return player.gameboard.receiveAttack(location);
     }
+
+    
+    megaAttack(player, location){
+
+        const directions = [
+            [0, 0],   // Center
+            [-1, 0],  // Up
+            [1, 0],   // Down
+            [0, -1],  // Left
+            [0, 1],   // Right
+            [-1, -1], // Top left
+            [-1, 1],  // Top right
+            [1, -1],  // Bottom left
+            [1, 1]    // Bottom right
+        ];
+
+        // Store the result of each attack
+        const results = [];
+
+        directions.forEach(([row, col]) => {
+            const attackRow = location[0] + row;
+            const attackCol = location[1] + col;
+
+            if (
+                attackRow >= 0 &&
+                attackRow < player.gameboard.size &&
+                attackCol >= 0 &&
+                attackCol < player.gameboard.size
+            ) {
+                const isHit = player.gameboard.receiveAttack([attackRow, attackCol]);
+
+                results.push({
+                    location: [attackRow, attackCol],
+                    isHit: isHit
+                });
+            }
+        });
+
+        return results;
+    }
+
 
     randomPlacement(ships){
 
@@ -28,7 +69,7 @@ class Player {
             while (successOfShip !== true) {
                 successOfShip = this.gameboard.placeShip(
                     ship,
-                    [Math.floor(Math.random() * 10), Math.floor(Math.random() * 10)],
+                    [Math.floor(Math.random() * this.gameboard.size), Math.floor(Math.random() * this.gameboard.size)],
                     directions[Math.floor(Math.random() * 2)]
                 );
             }
@@ -206,8 +247,7 @@ class ComputerPlayer extends Player {
             });
 
             if (choices.length > 0) {
-                this.attack(player, choices[Math.floor(Math.random() * choices.length)]);
-                return;
+                return choices[Math.floor(Math.random() * choices.length)];
             }
         }
 
@@ -233,8 +273,7 @@ class ComputerPlayer extends Player {
             });
 
             if (choices.length > 0) {
-                this.attack(player, choices[Math.floor(Math.random() * choices.length)]);
-                return;
+                return choices[Math.floor(Math.random() * choices.length)];
             }
         }
 
@@ -243,13 +282,7 @@ class ComputerPlayer extends Player {
         // ------------------------------------------
 
         if (uniqueTargetChoices.length > 0) {
-
-            this.attack(
-                player,
-                uniqueTargetChoices[Math.floor(Math.random() * uniqueTargetChoices.length)]
-            );
-
-            return;
+            return uniqueTargetChoices[Math.floor(Math.random() * uniqueTargetChoices.length)];
         }
 
         // ------------------------------------------
@@ -348,7 +381,81 @@ class ComputerPlayer extends Player {
             ? choices[Math.floor(Math.random() * choices.length)]
             : availableSpaces[Math.floor(Math.random() * availableSpaces.length)];
 
-        this.attack(player, selectedCoordinate);
+        return selectedCoordinate;
+    }
+
+    computerMegaAttack(player) {
+
+        const gameboard = player.gameboard;
+        const size = gameboard.size;
+        const attacked = gameboard.attackedCoordinates;
+
+        // Store possible mega attack locations
+        const availableCenters = [];
+
+        // Check every coordinate on the board
+        for (let row = 0; row < size; row++) {
+            for (let column = 0; column < size; column++) {
+
+                // Don't choose a center that has already been attacked
+                const alreadyAttacked = attacked.some(([r, c]) => {
+                    return r === row && c === column;
+                });
+
+                if (alreadyAttacked) continue;
+
+                let score = 0;
+
+                // Check the 3x3 area around this coordinate
+                for (let r = -1; r <= 1; r++) {
+                    for (let c = -1; c <= 1; c++) {
+
+                        const attackRow = row + r;
+                        const attackColumn = column + c;
+
+                        // Make sure the coordinate is inside the board
+                        if (
+                            attackRow >= 0 &&
+                            attackRow < size &&
+                            attackColumn >= 0 &&
+                            attackColumn < size
+                        ) {
+
+                            const alreadyHit = attacked.some(([ar, ac]) => {
+                                return ar === attackRow && ac === attackColumn;
+                            });
+
+                            // Award a point for a new attack location
+                            if (!alreadyHit) {
+                                score++;
+                            }
+                        }
+                    }
+                }
+
+                availableCenters.push({
+                    location: [row, column],
+                    score: score
+                });
+            }
+        }
+
+        // Find the highest scoring locations
+        const highestScore = Math.max(
+            ...availableCenters.map(center => center.score)
+        );
+
+        const bestChoices = availableCenters.filter(center => {
+            return center.score === highestScore;
+        });
+
+        // Randomly choose between the best locations
+        const selected = bestChoices[
+            Math.floor(Math.random() * bestChoices.length)
+        ];
+
+        // Execute the mega attack
+        return this.megaAttack(player, selected.location);
     }
 
 
@@ -367,7 +474,7 @@ class ComputerPlayer extends Player {
 
             // Keep trying random positions and directions until placement succeeds
             while(successOfShip !== true) {
-                successOfShip = this.gameboard.placeShip(ship, [Math.floor(Math.random() * 10), Math.floor(Math.random() * 10)], directions[Math.floor(Math.random() * 2)])
+                successOfShip = this.gameboard.placeShip(ship, [Math.floor(Math.random() * this.gameboard.size), Math.floor(Math.random() * this.gameboard.size)], directions[Math.floor(Math.random() * 2)])
             }
         }
     }

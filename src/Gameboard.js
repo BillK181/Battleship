@@ -153,23 +153,30 @@ class Gameboard {
 
         // Stop if the coordinates have already been attacked
         if(alreadyAttacked) {
-                return
-            }
+            return null;
+        }
 
         // Check if the attacked location contains a ship
         if(this.board[location[0]][location[1]] !== null){
 
             // Register a hit on the ship
-            this.board[location[0]][location[1]].hit()
+            this.board[location[0]][location[1]].hit();
+
+            // Return true because the attack hit a ship
+            this.attackedCoordinates.push(location);
+            return true;
         }
 
         // Otherwise, record the attack as a miss
         else {
-            this.missedAttacks.push(location)
+            this.missedAttacks.push(location);
         }
 
         // Record the coordinates of the attack
-        this.attackedCoordinates.push(location)
+        this.attackedCoordinates.push(location);
+
+        // Return false because the attack missed
+        return false;
     }
 
 

@@ -17,11 +17,16 @@ import ship6 from './images/length-6-ship.png';
 
 // Store ship images in an object using ship length as the key
 const shipImages = {
+    1: horizontalStart,
     2: ship2,
     3: ship3,
     4: ship4,
     5: ship5,
-    6: ship6
+    6: ship6,
+    7: ship6,
+    8: ship6, 
+    9: ship6,
+    10: ship6,
 };
 
 // Create a visual ship piece inside a board square
@@ -241,6 +246,37 @@ function renderShips(ships, element) {
     });
 }
 
+// Render ships left to sink
+function renderShipsToSink(ships, element){
+
+    // Clear the existing area
+    element.innerHTML = '';
+
+    // Create heading
+    const heading = document.createElement('h3');
+    heading.textContent = 'SHIPS LEFT TO SINK';
+    element.appendChild(heading);
+
+    ships.forEach((ship) => {
+        if(!ship.isSunk()){
+            const shipElement = document.createElement('div');
+            const shipImage = document.createElement('img');
+
+            // Add the ship CSS class
+            shipElement.classList.add('ships');
+
+            // Assign the correct image based on the ship's length
+            shipImage.src = shipImages[ship.length];
+            shipImage.alt = `Ship (${ship.length})`;
+
+            shipElement.append(shipImage);
+
+            element.appendChild(shipElement);
+        }
+    })
+
+}
+
 
 // Render the winner message
 function renderWinner(element, winner) {
@@ -324,4 +360,4 @@ function renderRandomPlacement(element){
     element.append(randomPlacementButton)
 }
 
-export { renderBoard, renderShips, renderWinner, renderGameMode, renderAttackMode, renderRandomPlacement };
+export { renderBoard, renderShips, renderShipsToSink, renderWinner, renderGameMode, renderAttackMode, renderRandomPlacement };

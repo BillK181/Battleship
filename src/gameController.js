@@ -1,4 +1,4 @@
-import { renderBoard, renderShips, renderWinner, renderRandomPlacement, renderGameMode, renderAttackMode } from "./dom"
+import { renderBoard, renderShips, renderShipsToSink, renderWinner, renderRandomPlacement, renderGameMode, renderAttackMode } from "./dom"
 import { makeShips } from "./Ship"
 import { ComputerPlayer } from './Player';
 
@@ -46,6 +46,184 @@ function zoomOut() {
 }
 
 
+function animateTorpedo(startElement, targetElement, cannon, isMega = false, verticalOffset = 0) {
+
+    fireCannon(cannon);
+
+    const torpedo = document.querySelector('#torpedo');
+
+    // Make mega attack torpedoes larger
+    torpedo.style.width = isMega ? '80px' : '50px';
+    torpedo.style.height = 'auto';
+
+    return new Promise((resolve) => {
+
+        const start = startElement.getBoundingClientRect();
+        const target = targetElement.getBoundingClientRect();
+
+        const startX = start.left + start.width / 2;
+        const startY = start.top + start.height / 2 + verticalOffset;
+
+        const targetX = target.left + target.width / 2;
+        const targetY = target.top + target.height / 2;
+
+        torpedo.style.display = 'block';
+        torpedo.style.left = `${startX}px`;
+        torpedo.style.top = `${startY}px`;
+
+        const angle = Math.atan2(
+            targetY - startY,
+            targetX - startX
+        ) * (180 / Math.PI);
+
+        torpedo.style.transform = `rotate(${angle}deg)`;
+
+        const animation = torpedo.animate([
+            {
+                left: `${startX}px`,
+                top: `${startY}px`,
+                opacity: 0,
+                scale: 0.5
+            },
+            {
+                opacity: 1,
+                scale: 1.3,
+                offset: 0.15
+            },
+            {
+                left: `${targetX}px`,
+                top: `${targetY}px`,
+                opacity: 1,
+                scale: 1
+            }
+        ], {
+            duration: 650,
+            easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)'
+        });
+
+        animation.onfinish = () => {
+            torpedo.style.display = 'none';
+            resolve();
+        };
+    });
+}
+
+
+function animateImpact(targetElement, isHit, isMega = false) {
+
+    // Create a separate impact element for every animation
+    const impact = document.createElement('div');
+
+    impact.style.position = 'fixed';
+    impact.style.borderRadius = '50%';
+    impact.style.pointerEvents = 'none';
+    impact.style.zIndex = '1001';
+
+    // Make mega attack impacts larger
+    impact.style.width = isMega ? '60px' : '20px';
+    impact.style.height = isMega ? '60px' : '20px';
+
+    const target = targetElement.getBoundingClientRect();
+
+    const x = target.left + target.width / 2;
+    const y = target.top + target.height / 2;
+
+    impact.style.left = `${x}px`;
+    impact.style.top = `${y}px`;
+
+    impact.style.background = isHit ? '#ff4500' : '#00bfff';
+
+    impact.style.boxShadow = isHit
+        ? (isMega ? '0 0 35px 25px orange' : '0 0 15px 10px orange')
+        : (isMega ? '0 0 35px 25px deepskyblue' : '0 0 15px 10px deepskyblue');
+
+    document.querySelector('.page-container').appendChild(impact);
+
+    const animation = impact.animate([
+        { transform: 'translate(-50%, -50%) scale(0.2)', opacity: 1 },
+        { transform: 'translate(-50%, -50%) scale(3)', opacity: 0 }
+    ], {
+        duration: 500,
+        easing: 'ease-out'
+    });
+
+    animation.onfinish = () => {
+        impact.remove();
+    };
+}
+
+
+async function animateMegaAttack(startBoard, targetBoard, results, cannon) {
+
+    if (!results || results.length === 0) return;
+
+    // The first result is the center of the mega attack
+    const [row, column] = results[0].location;
+
+    // Find the center square
+    const centerSquare = targetBoard.querySelector(
+        `[data-row="${row}"][data-column="${column}"]`
+    );
+
+    if (!centerSquare) return;
+
+    // Charge the cannon
+    await chargeCannon(cannon);
+
+    // Fire the larger torpedo
+    await animateTorpedo(cannon, centerSquare, cannon, true);
+
+    // Animate each square affected by the mega attack
+    for (const result of results) {
+
+        // Skip squares that were already attacked
+        if (result.isHit === null) continue;
+
+        const [row, column] = result.location;
+
+        const targetSquare = targetBoard.querySelector(
+            `[data-row="${row}"][data-column="${column}"]`
+        );
+
+        if (targetSquare) {
+            animateImpact(targetSquare, result.isHit, true);
+        }
+
+        // Slight delay between each impact
+        await new Promise(resolve => setTimeout(resolve, 70));
+    }
+}
+
+function fireCannon(cannon) {
+
+    if (!cannon) {
+        console.error('Cannon is missing!');
+        return;
+    }
+
+    cannon.classList.remove('fire');
+
+    void cannon.offsetWidth;
+
+    cannon.classList.add('fire');
+}
+
+async function chargeCannon(cannon) {
+
+    // Start the charging animation
+    cannon.classList.remove('charging');
+    void cannon.offsetWidth;
+    cannon.classList.add('charging');
+
+    // Wait for the animation to finish
+    await new Promise(resolve => setTimeout(resolve, 1200));
+
+    // Remove the charging animation
+    cannon.classList.remove('charging');
+}
+
+
+
 function gameController(startGame) {
 
     // ------------------------------------------
@@ -78,10 +256,22 @@ function gameController(startGame) {
     let totalShips1;
     let totalShips2;
 
+    let ships1Remaining;
+    let ships2Remaining;
+
+    let computerShipsRemaining;
+
+    let newComputerShipsRemaining;
 
     // Game settings
     let gameMode;
     let attackMode;
+
+    // Mega attacks
+    let player1MegaAttack = false;
+    let player2MegaAttack = false;
+
+    let computerMegaAttack;
 
 
     // Game state
@@ -98,7 +288,7 @@ function gameController(startGame) {
 
     // Timers
     const lastShipDelay = 5000;
-    const turnSwitchDelay = 700;
+    const turnSwitchDelay = 600;
     let countdown;
     let playerSwitchTimeout;
 
@@ -137,10 +327,14 @@ function gameController(startGame) {
     // Attacks remaining
     const attacksRemaining = document.querySelector('#attacks-remaining');
     const attackCount = document.querySelector('#count');
+    const attacksLabel = document.querySelector('.attacks-label');
 
     // Game settings
     const countdownElement = document.querySelector('#countdown');
     const attackModeElement = document.querySelector('#attack-mode');
+
+    const player1Cannon = document.querySelector('#player1-cannon');
+    const player2Cannon = document.querySelector('#player2-cannon');
 
 
     // ------------------------------------------
@@ -175,6 +369,14 @@ function gameController(startGame) {
 
         ships = ships1;
 
+        ships1Remaining = totalShips1;
+        ships2Remaining = totalShips2;
+
+        computerShipsRemaining = totalShips2;
+
+        newComputerShipsRemaining = computerShipsRemaining;
+
+
         // Set game settings
         gameMode = selectedGameMode;
 
@@ -187,6 +389,11 @@ function gameController(startGame) {
         // Reset game state
         gameStarted = false;
         gameOver = false;
+
+        player1MegaAttack = false;
+        player2MegaAttack = false;
+
+        computerMegaAttack = false;
 
         turnNumber = 1;
         timesAttacked = 0;
@@ -598,6 +805,8 @@ function gameController(startGame) {
         renderBoard(player1.gameboard, board1, showShips)
         renderBoard(player2.gameboard, board2, false)
 
+        zoomOut();
+
         if (player1.gameboard.size > 17) {
             zoomOut();
         } else {
@@ -664,6 +873,33 @@ function gameController(startGame) {
             ships = ships1;
         }
 
+        let newShipsRemaining = 0;
+
+        // Count the current player's remaining ships
+        for (const ship of currentPlayer.gameboard.ships) {
+            if (!ship.isSunk()) {
+                newShipsRemaining += 1;
+            }
+        }
+
+        // Check if the current player's ship was sunk
+        if (currentPlayer === player1) {
+
+            if (gameStarted && newShipsRemaining < ships1Remaining) {
+                player1MegaAttack = true;
+            }
+
+            ships1Remaining = newShipsRemaining;
+
+        } else {
+
+            if (gameStarted && newShipsRemaining < ships2Remaining) {
+                player2MegaAttack = true;
+            }
+
+            ships2Remaining = newShipsRemaining;
+        }
+
         // Stop any existing countdown
         clearInterval(countdown);
         countdownElement.style.display = 'none';
@@ -675,28 +911,12 @@ function gameController(startGame) {
         // Redraw BOTH boards using their respective visibility settings
         renderBoard(player1.gameboard, board1, player1.showShips);
         renderBoard(player2.gameboard, board2, player2.showShips);
+        renderShipsToSink(otherPlayer.gameboard.ships, shipsContainer);
     }
 
 
     // Reset game to begining state
     function resetGame(){
-
-        // Resets the board for each player
-        player1.gameboard.cleanBoard()
-        player2.gameboard.cleanBoard()
-
-        // Make new ships
-        ships1 = makeShips()
-        ships2 = makeShips()
-
-        if (gameMode === 'pvc') {
-            player2.placeAllShips(ships2);
-        }
-
-        // Reset ship and direction selection
-        selectedShip = undefined;
-        selectedShipElement = undefined;
-        direction = undefined;
 
         // Reset game state
         gameStarted = false;
@@ -705,6 +925,9 @@ function gameController(startGame) {
         confirmPlacementCount = 0;
         turnNumber = 1;
         timesAttacked = 0;
+
+        player1MegaAttack = false;
+        player2MegaAttack = false;
 
         // Reset timers
         clearInterval(countdown);
@@ -810,11 +1033,13 @@ function gameController(startGame) {
             renderShips(ships, shipsContainer);
 
             if(confirmPlacementCount >= 2){
+                renderShipsToSink(player2.gameboard.ships, shipsContainer);
                 gameStarted = true;
                 randomPlacementContainer.style.display = 'none';
             }
 
         } else if(gameMode === 'pvc'){
+            renderShipsToSink(player2.gameboard.ships, shipsContainer);
             gameStarted = true;
             randomPlacementContainer.style.display = 'none';
             if (attackMode === 'escalating attacks') {
@@ -838,6 +1063,7 @@ function gameController(startGame) {
         const otherPlayerShipCount = otherPlayer === player1 ? totalShips1 : totalShips2;
 
         if (gameOver) return false;
+        if (!gameStarted) return false;
         if (switchingPlayers) return false;
 
         // Stop if the game hasn't started
@@ -857,16 +1083,26 @@ function gameController(startGame) {
 
 
     function endGame(winner) {
+
+        if (gameOver) return;
+
         gameOver = true;
+        switchingPlayers = true;
+
+        // Stop any existing timers
+        clearInterval(countdown);
+        clearTimeout(playerSwitchTimeout);
 
         setTimeout(() => {
             renderBoard(player1.gameboard, board1, true);
             renderBoard(player2.gameboard, board2, true);
             renderWinner(winnerElement, winner);
+
             gameModeElement.style.display = 'flex';
             winnerElement.style.display = 'flex';
             randomPlacementContainer.style.display = 'none';
             attacksRemaining.style.display = 'none';
+
         }, turnSwitchDelay);
     }
 
@@ -891,39 +1127,128 @@ function gameController(startGame) {
         });
     }
 
-    function computerTurnClassic() {
+    async function computerTurnClassic() {
         if (gameMode === 'pvp') return;
 
-        player2.computerAttack(player1);
+        // Prevent another attack while the torpedo is travelling
+        switchingPlayers = true;
 
-        renderBoard(player1.gameboard, board1, player1.showShips);
+        // Get the computer's chosen coordinates
+        const coordinates = player2.computerAttack(player1);
+
+        if (!coordinates) {
+            switchingPlayers = false;
+            return;
+        }
+
+        const [row, column] = coordinates;
+
+        // Find the target square on Player 1's board
+        const targetSquare = board1.querySelector(
+            `[data-row="${row}"][data-column="${column}"]`
+        );
+
+        if (!targetSquare) {
+            switchingPlayers = false;
+            return;
+        }
+
+        // Animate the torpedo from the computer's board
+        await animateTorpedo(player2Cannon, targetSquare, player2Cannon, false, -15);
+
+        // Execute the attack after the animation
+        const isHit = player2.attack(player1, coordinates);
+
+        // Show the impact effect
+        animateImpact(targetSquare, isHit);
+
+        // Update Player 1's board
+        renderBoard(player1.gameboard, board1, player1.showShips, coordinates);
 
         if (player1.gameboard.allShipsSunk()) {
             endGame(player2);
             return;
         }
+
+        switchingPlayers = false;
     }
 
-    function computerTurnEscalting(){
+    async function computerTurnEscalting() {
+
         attacksRemaining.style.display = 'flex';
 
-        for(let i = 0; i < turnNumber; i++){
-            player2.computerAttack(player1);
+        const totalAttacks = turnNumber;
 
-            attackCount.textContent = turnNumber - (i + 1);
+        // Show the starting number before the first attack
+        attackCount.textContent = totalAttacks;
+
+        for (let i = 0; i < totalAttacks; i++) {
+
+            if (gameOver) return;
+
+            // Get the computer's chosen coordinates
+            const coordinates = player2.computerAttack(player1);
+
+            if (!coordinates) return;
+
+            const [row, column] = coordinates;
+
+            // Find the target square on Player 1's board
+            const targetSquare = board1.querySelector(
+                `[data-row="${row}"][data-column="${column}"]`
+            );
+
+            if (!targetSquare) return;
+
+            // Animate the torpedo
+            await animateTorpedo(player2Cannon, targetSquare, player2Cannon, false, -15);
+
+            if (gameOver) return;
+
+            // Execute the attack
+            const isHit = player2.attack(player1, coordinates);
+
+            // Show the impact effect
+            animateImpact(targetSquare, isHit);
+
+            // Check if the computer just sank one of Player 1's ships
+            const newShipsRemaining = player1.gameboard.ships
+                .filter(ship => !ship.isSunk()).length;
+
+            if (gameStarted && newShipsRemaining < ships1Remaining) {
+                player1MegaAttack = true;
+            }
+
+            ships1Remaining = newShipsRemaining;
+
+            // Update the counter
+            attackCount.textContent = totalAttacks - (i + 1);
+
+            // Update Player 1's board
+            renderBoard(player1.gameboard, board1, player1.showShips, coordinates);
 
             if (player1.gameboard.allShipsSunk()) {
                 attacksRemaining.style.display = 'none';
                 endGame(player2);
                 return;
             }
+
+            // Brief pause between torpedoes
+            if (i < totalAttacks - 1) {
+                await new Promise(resolve => setTimeout(resolve, 300));
+            }
         }
-        turnNumber += 1;
+
+        // Handle the end of the computer's turn
         timesAttacked = 0;
+        turnNumber += 1;
+        computerMegaAttack = false;
+
         renderBoard(player1.gameboard, board1, player1.showShips);
         showAttacksRemaining();
-    }
 
+        switchingPlayers = false;
+    }
 
 
 
@@ -955,36 +1280,171 @@ function gameController(startGame) {
                 } else {
                     timesAttacked += 1;
                     showAttacksRemaining();
+
+                    switchingPlayers = false;
                 }
             }
         }
     }
 
+    function previewAttack(event){
+
+        if (!gameStarted) return;
+
+        if (gameMode === 'pvc' && event.currentTarget !== board2) return;
+        if (gameMode === 'pvp' && event.currentTarget === currentPlayerElement) return;
+        if (switchingPlayers || gameOver) return;
+
+        const megaAttackAvailable = currentPlayer === player1
+            ? player1MegaAttack
+            : player2MegaAttack;
+
+        // Remove previous preview
+        event.currentTarget.querySelectorAll('.attack-preview').forEach(square => {
+            square.classList.remove('attack-preview');
+        });
+
+        event.currentTarget.querySelectorAll('.mega-attack-preview').forEach(square => {
+            square.classList.remove('mega-attack-preview');
+        });
+
+        // Find the closest square to the pointer
+        const square = event.target.closest('.square');
+
+        // Return if no square found
+        if (!square) return;
+
+        // Get row and column of square being hovered over
+        const row = parseInt(square.dataset.row);
+        const column = parseInt(square.dataset.column);
+
+        const directions = [
+            [0, 0],   // Center
+            [-1, 0],  // Up
+            [1, 0],   // Down
+            [0, -1],  // Left
+            [0, 1],   // Right
+            [-1, -1], // Top left
+            [-1, 1],  // Top right
+            [1, -1],  // Bottom left
+            [1, 1]    // Bottom right
+        ];
+
+        // Find the board square matching the coordinates
+        const previewAttack = event.currentTarget.querySelector(
+            `[data-row="${row}"][data-column="${column}"]`
+        );
+
+        if (megaAttackAvailable && currentPlayer.gameboard.size > 14) {
+
+            directions.forEach(([rowOffset, columnOffset]) => {
+
+                const previewSquare = event.currentTarget.querySelector(
+                    `[data-row="${row + rowOffset}"][data-column="${column + columnOffset}"]`
+                );
+
+                if (previewSquare) {
+                    previewSquare.classList.add('mega-attack-preview');
+                }
+            });
+
+        } else {
+            previewAttack.classList.add('attack-preview');
+        }
+    }
+
 
     // Attack sequence
-    function humanAttackClick(event) {
+    async function humanAttackClick(event) {
+
         if (!attackChecks(event)) return;
 
+        switchingPlayers = true;
+
         const coordinates = clickedSquare(event);
-        if(!coordinates) return;
+        if (!coordinates) {
+            switchingPlayers = false;
+            return;
+        }
 
         const [row, column] = coordinates;
 
         const targetPlayer = gameMode === 'pvc' ? player2 : otherPlayer;
 
-        if(alreadyAttacked(targetPlayer, coordinates)) return;
+        // Find the board the human is attacking from
+        const startBoard = currentPlayer === player1 ? board1 : board2;
+
+        // Find the target square on the opponent's board
+        const targetSquare = otherPlayerElement.querySelector(
+            `[data-row="${row}"][data-column="${column}"]`
+        );
+
+        if (alreadyAttacked(targetPlayer, coordinates)) {
+            switchingPlayers = false;
+            return;
+        }
 
         // Human player attacks computer
         if (gameMode === 'pvc') {
-            player1.attack(player2, [row, column]);
+            let isHit;
+
+            if (currentPlayer.gameboard.size > 14 && player1MegaAttack) {
+
+                const results = currentPlayer.megaAttack(targetPlayer, coordinates);
+
+                player1MegaAttack = false;
+
+                await animateMegaAttack(startBoard, otherPlayerElement, results, player1Cannon);
+
+            } else {
+                const cannon = currentPlayer === player1 ? player1Cannon : player2Cannon;
+
+                const verticalOffset = currentPlayer === player2 ? -15 : 0;
+
+                await animateTorpedo(cannon, targetSquare, cannon, false, verticalOffset);
+
+                isHit = currentPlayer.attack(targetPlayer, coordinates);
+
+                // Show the normal impact effect
+                animateImpact(targetSquare, isHit);
+            }
+
             renderBoard(player2.gameboard, board2, player2.showShips, [row, column]);
             renderBoard(player1.gameboard, board1, player1.showShips);
+            renderShipsToSink(targetPlayer.gameboard.ships, shipsContainer)
         } else {
             // pvp
-            currentPlayer.attack(otherPlayer, [row, column]);
+            const megaAttackAvailable = currentPlayer === player1
+                ? player1MegaAttack
+                : player2MegaAttack;
+
+            if (currentPlayer.gameboard.size > 14 && megaAttackAvailable) {
+
+                const results = currentPlayer.megaAttack(targetPlayer, coordinates);
+
+                if (currentPlayer === player1) {
+                    player1MegaAttack = false;
+                } else {
+                    player2MegaAttack = false;
+                }
+
+                const cannon = currentPlayer === player1 ? player1Cannon : player2Cannon;
+
+                await animateMegaAttack(startBoard, otherPlayerElement, results, cannon);
+
+            } else {
+                const cannon = currentPlayer === player1 ? player1Cannon : player2Cannon;
+
+                const verticalOffset = currentPlayer === player2 ? -8 : 0;
+                await animateTorpedo(cannon, targetSquare, cannon, false, verticalOffset);
+
+                const isHit = currentPlayer.attack(targetPlayer, coordinates);
+                animateImpact(targetSquare, isHit);
+            }
 
             // Render opponent's board
             renderBoard(otherPlayer.gameboard, otherPlayerElement, otherPlayer.showShips, [row, column]);
+            renderShipsToSink(targetPlayer.gameboard.ships, shipsContainer)
         }
 
         // Check winner
@@ -992,6 +1452,8 @@ function gameController(startGame) {
             endGame(currentPlayer);
             return;
         }
+
+        newComputerShipsRemaining = player2.gameboard.ships.filter(ship => !ship.isSunk()).length;
 
         // Computer opponent's turn
         if (gameMode === 'pvc') {
@@ -1006,9 +1468,42 @@ function gameController(startGame) {
                     attacksRemaining.style.display = 'none';
                     timesAttacked = 0;
                     turnNumber += 1;
+
+                    // MegaAttack check
+                    if (gameStarted && newComputerShipsRemaining < computerShipsRemaining) {
+                        computerMegaAttack = true;
+                    }
+                    computerShipsRemaining = newComputerShipsRemaining;
+
+                    switchingPlayers = true;
+
+                    // MegaAttack
+                    if (computerMegaAttack && player2.gameboard.size > 14) {
+
+                        // Execute the computer's mega attack and collect its results
+                        const results = player2.computerMegaAttack(player1);
+
+                        // Animate the torpedo and its impacts
+                        await animateMegaAttack(board2, board1, results, player2Cannon);
+
+                        // Update Player 1's board
+                        renderBoard(player1.gameboard, board1, player1.showShips);
+
+                        // Update remaining ships
+                        ships1Remaining = player1.gameboard.ships
+                            .filter(ship => !ship.isSunk()).length;
+
+                        // Check whether the mega attack won the game
+                        if (player1.gameboard.allShipsSunk()) {
+                            endGame(player2);
+                            return;
+                        }
+                    }
+
                     computerTurnEscalting();
                 } else {
                     showAttacksRemaining();
+                    switchingPlayers = false;
                 }
             }
 
@@ -1019,7 +1514,22 @@ function gameController(startGame) {
 
     function showAttacksRemaining() {
         attacksRemaining.style.display = 'flex';
-        attackCount.textContent = turnNumber - timesAttacked;
+
+        const megaAttackAvailable = currentPlayer === player1
+            ? player1MegaAttack
+            : player2MegaAttack;
+
+        if (megaAttackAvailable && currentPlayer.gameboard.size > 14) {
+            attackCount.textContent = 'MEGA';
+            attackCount.classList.add('mega');
+        } else {
+            attackCount.textContent = turnNumber - timesAttacked;
+            attackCount.classList.remove('mega');
+        }
+
+        attacksLabel.textContent = megaAttackAvailable && currentPlayer.gameboard.size > 14
+            ? 'MEGA ATTACK AVAILABLE'
+            : 'ATTACKS REMAINING';
     }
 
 
@@ -1043,6 +1553,9 @@ function gameController(startGame) {
 
     board1.addEventListener('mouseover', previewShip);
     board2.addEventListener('mouseover', previewShip);
+
+    board1.addEventListener('mouseover', previewAttack);
+    board2.addEventListener('mouseover', previewAttack);
 
     // Ship selection and direction
     shipsContainer.addEventListener('click', shipClick);
